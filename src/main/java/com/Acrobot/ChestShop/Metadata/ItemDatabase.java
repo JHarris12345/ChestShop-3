@@ -150,10 +150,10 @@ public class ItemDatabase {
                 }
             }
 
-            String dumped = yaml.dump(clone);
+            String dumped = yaml.dump(canonical(clone));
             ItemStack loadedItem = yaml.loadAs(dumped, ItemStack.class);
             if (!loadedItem.isSimilar(item)) {
-                dumped = yaml.dump(loadedItem);
+                dumped = yaml.dump(canonical(loadedItem));
             }
             String code = Base64.encodeObject(dumped);
 
@@ -168,6 +168,45 @@ public class ItemDatabase {
         }
 
         return null;
+    }
+
+    /**
+     * The item as the YAML dumper would write it, but with every map's keys in a fixed order.
+     *
+     * The code is looked up by the exact text of the dump, and Paper writes an item's components in
+     * whatever order they were added to it. So two items that are the same in every way (isSimilar
+     * true) but had, say, their name and their enchant glint set in a different order dumped to
+     * different text and got two codes (seen live: Crabmas Orbs on #3H2 and #3H3). Sorting makes the
+     * text depend only on what the item is.
+     *
+     * The shape is exactly what YamlRepresenter produces for a ConfigurationSerializable (the type key
+     * first, then serialize()), so an item whose components were already in sorted order dumps to the
+     * same text as before and keeps its existing code.
+     */
+    private static Map<String, Object> canonical(ItemStack item) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        out.put(org.bukkit.configuration.serialization.ConfigurationSerialization.SERIALIZED_TYPE_KEY,
+                org.bukkit.configuration.serialization.ConfigurationSerialization.getAlias(ItemStack.class));
+        for (Map.Entry<String, Object> entry : item.serialize().entrySet()) {
+            out.put(entry.getKey(), sorted(entry.getValue()));
+        }
+        return out;
+    }
+
+    private static Object sorted(Object value) {
+        if (value instanceof Map) {
+            Map<String, Object> out = new java.util.TreeMap<>();
+            for (Map.Entry<?, ?> entry : ((Map<?, ?>) value).entrySet()) {
+                out.put(String.valueOf(entry.getKey()), sorted(entry.getValue()));
+            }
+            return out;
+        }
+        if (value instanceof java.util.List) {
+            java.util.List<Object> out = new java.util.ArrayList<>();
+            for (Object element : (java.util.List<?>) value) out.add(sorted(element));
+            return out;
+        }
+        return value;
     }
 
     /**
